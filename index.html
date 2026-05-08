@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Ludo - 4 Player Game</title>
+<link rel="icon" type="image/jpg" href="/image/ludo.jpg">
+<title>Ludo Game</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
@@ -24,6 +25,7 @@ canvas{display:block;width:100%;height:100%;border-radius:12px;border:1px solid 
 .btn:hover{background:#f0f0f0}
 .btn:active{transform:scale(0.97)}
 .btn:disabled{opacity:0.4;cursor:default}
+.btn.secondary{background:#fff7;border-style:dashed}
 #msg{font-size:13px;color:#666;text-align:center;padding:8px 1rem;min-height:20px}
 #win-msg{display:none;padding:10px 20px;border-radius:8px;font-size:16px;font-weight:500;border:2px solid;text-align:center;margin-top:8px}
 .tok-btn{padding:6px 12px;border-radius:8px;border:2px solid;font-size:13px;font-weight:500;cursor:pointer;background:#fff;transition:all 0.15s;touch-action:manipulation}
@@ -51,7 +53,7 @@ canvas{display:block;width:100%;height:100%;border-radius:12px;border:1px solid 
 </style>
 </head>
 <body>
-<h1>Ludo - 4 Player</h1>
+<h1>Ludo Game</h1>
 <div id="scorebar">
   <div class="pcard" id="pc0" style="background:#ffebee;border-color:#e53935"><div class="pname" style="color:#b71c1c">Red</div><div class="pscore" style="color:#c62828" id="sc0">0/4</div></div>
   <div class="pcard" id="pc1" style="background:#e3f2fd;border-color:#1e88e5"><div class="pname" style="color:#0d47a1">Blue</div><div class="pscore" style="color:#1565c0" id="sc1">0/4</div></div>
@@ -65,6 +67,7 @@ canvas{display:block;width:100%;height:100%;border-radius:12px;border:1px solid 
   <div style="display:flex;flex-direction:column;gap:8px">
     <button class="btn" id="rbtn">Dice Roll karo</button>
     <button class="btn" id="newbtn">Nayi Game</button>
+    <button class="btn secondary" id="soundbtn" aria-pressed="true" title="Sound On/Off">Sound: ON</button>
   </div>
   <div id="tok-picks" style="display:flex;gap:8px;flex-wrap:wrap"></div>
 </div>
@@ -82,6 +85,93 @@ const LIGHT=['#ffebee','#e3f2fd','#f1f8e9','#fffde7'];
 const NAMES=['Red','Blue','Green','Yellow'];
 const DICE_FACES=['\u2680','\u2681','\u2682','\u2683','\u2684','\u2685'];
 const TPP=4; // tokens per player
+
+// ---- Sound (place files in assets/sounds/) ----
+// Required files:
+// - assets/sounds/dice.mp3
+// - assets/sounds/move.mp3
+// - assets/sounds/win.mp3
+// Optional:
+// - assets/sounds/six.mp3
+const SOUND_FILES={
+  dice:'',
+  move:'',
+  win:'',
+  six:'',
+};
+const Sound=(()=>{
+  const enabledKey='ludo_sound_enabled_v1';
+  let enabled=true;
+  try{
+    const v=localStorage.getItem(enabledKey);
+    if(v==='0') enabled=false;
+  }catch{}
+
+  function setEnabled(v){
+    enabled=!!v;
+    try{localStorage.setItem(enabledKey, enabled?'1':'0');}catch{}
+    updateBtn();
+  }
+
+  function toggle(){setEnabled(!enabled);}
+
+  function playTone(frequency, duration, type='sine') {
+    if(!enabled) return;
+    try {
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+      
+      oscillator.frequency.value = frequency;
+      oscillator.type = type;
+      
+      gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+      
+      oscillator.start(audioContext.currentTime);
+      oscillator.stop(audioContext.currentTime + duration);
+    } catch(e) {
+      // Audio API not supported
+    }
+  }
+
+  async function play(name){
+    if(!enabled) return;
+    
+    switch(name) {
+      case 'dice':
+        playTone(800, 0.1);
+        setTimeout(() => playTone(600, 0.1), 50);
+        setTimeout(() => playTone(400, 0.1), 100);
+        break;
+      case 'move':
+        playTone(440, 0.05);
+        setTimeout(() => playTone(550, 0.05), 25);
+        break;
+      case 'win':
+        playTone(523, 0.1);
+        setTimeout(() => playTone(659, 0.1), 100);
+        setTimeout(() => playTone(784, 0.1), 200);
+        setTimeout(() => playTone(1047, 0.2), 300);
+        break;
+      case 'six':
+        playTone(1000, 0.15);
+        break;
+    }
+  }
+
+  function updateBtn(){
+    const b=document.getElementById('soundbtn');
+    if(!b) return;
+    b.textContent=enabled?'Sound: ON':'Sound: OFF';
+    b.setAttribute('aria-pressed', enabled?'true':'false');
+  }
+
+  return {play,setEnabled,toggle,updateBtn};
+})();
 
 function resize(){
   const w=Math.min(520,Math.floor(window.innerWidth*0.96));
@@ -145,6 +235,7 @@ function init(){
   clearTokBtns();draw();updateCards();
   document.getElementById('msg').textContent='Player 1 (Red) ki bari — dice roll karo!';
   document.getElementById('dice-face').innerHTML='&#x2684;';
+  Sound.updateBtn();
 }
 
 function cellOf(tk){
@@ -346,11 +437,13 @@ function doMove(tk){
   if(tk.pos===-1&&d===6) tk.pos=0;
   else tk.pos+=d;
   if(tk.pos>=50){const hi=tk.pos-50;if(hi>=4){tk.done=true;state.wins[tk.p]++;}}
+  Sound.play('move');
   const done=state.tokens.filter(t=>t.p===state.cur&&t.done).length;
   document.getElementById('sc'+state.cur).textContent=done+'/4';
   if(done>=4){endGame(state.cur);draw();return;}
   if(d!==6) nextPlayer();
   else{state.rolled=false;state.dice=null;document.getElementById('rbtn').disabled=false;
+    Sound.play('six');
     document.getElementById('msg').textContent=`${NAMES[state.cur]} ko 6 aaya — phir se chance!`;}
   draw();updateCards();
 }
@@ -364,6 +457,7 @@ function nextPlayer(){
 
 function endGame(p){
   document.getElementById('rbtn').disabled=true;
+  Sound.play('win');
   const wmsg=document.getElementById('win-msg');
   wmsg.style.display='block';wmsg.style.borderColor=COLORS[p];wmsg.style.color=DARK[p];wmsg.style.background=LIGHT[p];
   wmsg.textContent=`${NAMES[p]} jeet gaya! Mubarak ho! Saare 4 tokens ghar pahunch gaye!`;
@@ -372,6 +466,7 @@ function endGame(p){
 
 document.getElementById('rbtn').addEventListener('click',()=>{
   if(state.rolled) return;
+  Sound.play('dice');
   const v=Math.floor(Math.random()*6)+1;
   state.dice=v;state.rolled=true;
   const df=document.getElementById('dice-face');
@@ -391,6 +486,7 @@ document.getElementById('rbtn').addEventListener('click',()=>{
 });
 
 document.getElementById('newbtn').addEventListener('click',init);
+document.getElementById('soundbtn').addEventListener('click',()=>Sound.toggle());
 
 resize();
 window.addEventListener('resize',resize);
