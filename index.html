@@ -8,7 +8,7 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
-body{font-family:Arial,sans-serif;background:#f5f0e8;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:16px;-webkit-text-size-adjust:100%}
+body{font-family:Arial,sans-serif;background:#f5f0e8;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:16px;-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 h1{font-size:22px;font-weight:500;margin-bottom:12px;color:#333}
 #scorebar{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;width:min(520px,96vw);margin-bottom:12px}
 .pcard{border-radius:8px;border:2px solid transparent;padding:6px 10px;text-align:center;transition:all 0.25s;opacity:0.55}
@@ -16,7 +16,7 @@ h1{font-size:22px;font-weight:500;margin-bottom:12px;color:#333}
 .pcard .pname{font-size:12px;font-weight:500}
 .pcard .pscore{font-size:18px;font-weight:500}
 #board-wrap{width:min(520px,96vw);height:min(520px,96vw)}
-canvas{display:block;width:100%;height:100%;border-radius:12px;border:1px solid #ccc;touch-action:none}
+canvas{display:block;width:100%;height:100%;border-radius:12px;border:1px solid #ccc;touch-action:none;image-rendering:crisp-edges;image-rendering:pixelated;image-rendering:-moz-crisp-edges;image-rendering:-webkit-crisp-edges}
 #panel{display:flex;align-items:center;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 #dice-face{width:52px;height:52px;border-radius:8px;border:1.5px solid #ccc;display:flex;align-items:center;justify-content:center;font-size:32px;background:#f9f9f9;transition:transform 0.2s}
 #dice-face.spin{animation:dspin 0.3s ease}
@@ -175,7 +175,9 @@ const Sound=(()=>{
 
 function resize(){
   const w=Math.min(520,Math.floor(window.innerWidth*0.96));
-  cv.width=w;cv.height=w;SZ=w/N;draw();
+  const scale=window.devicePixelRatio||1;
+  cv.width=w*scale;cv.height=w*scale;cv.style.width=w+'px';cv.style.height=w+'px';
+  ctx.scale(scale,scale);SZ=w/N;window.currentScale=scale;draw();
 }
 
 // 4 yard spots per player arranged in 2x2
@@ -313,7 +315,8 @@ function drawCell(r,c){
   else if(c===7&&r>=9&&r<=13) bg='#fff9c4';
   if(SAFE.has(`${r},${c}`)) bg='#ffffff';
   ctx.fillStyle=bg;ctx.fillRect(c*SZ,r*SZ,SZ,SZ);
-  ctx.strokeStyle='rgba(0,0,0,0.16)';ctx.lineWidth=0.9;ctx.strokeRect(c*SZ,r*SZ,SZ,SZ);
+  const scale=window.currentScale||1;
+  ctx.strokeStyle='rgba(0,0,0,0.16)';ctx.lineWidth=Math.max(0.9,1/scale);ctx.strokeRect(c*SZ,r*SZ,SZ,SZ);
 
   // draw safe star marker
   if(STAR_CELLS.has(`${r},${c}`)){
