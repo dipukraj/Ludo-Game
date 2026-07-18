@@ -446,14 +446,29 @@
     let activePlayers = [0, 1, 2, 3]; // Default 4 players
     let animLoopId = null;
 
-    // Sound Synthesizer
+    // Sound Synthesizer with Single Global AudioContext for Browser Compatibility
     const Sound = (() => {
       const enabledKey = 'ludo_sound_enabled_v1';
       let enabled = true;
+      let audioCtx = null;
+
       try {
         const v = localStorage.getItem(enabledKey);
         if (v === '0') enabled = false;
       } catch { }
+
+      function getAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        return audioCtx;
+      }
 
       function setEnabled(v) {
         enabled = !!v;
@@ -461,31 +476,38 @@
         updateBtn();
       }
 
-      function toggle() { setEnabled(!enabled); }
+      function toggle() {
+        getAudioContext();
+        setEnabled(!enabled);
+      }
 
       function playTone(frequency, duration, type = 'sine') {
         if (!enabled) return;
         try {
-          const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-          const oscillator = audioContext.createOscillator();
-          const gainNode = audioContext.createGain();
+          const context = getAudioContext();
+          if (!context) return;
+
+          const oscillator = context.createOscillator();
+          const gainNode = context.createGain();
 
           oscillator.connect(gainNode);
-          gainNode.connect(audioContext.destination);
+          gainNode.connect(context.destination);
 
           oscillator.frequency.value = frequency;
           oscillator.type = type;
 
-          gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-          gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+          gainNode.gain.setValueAtTime(0.3, context.currentTime);
+          gainNode.gain.exponentialRampToValueAtTime(0.01, context.currentTime + duration);
 
-          oscillator.start(audioContext.currentTime);
-          oscillator.stop(audioContext.currentTime + duration);
+          oscillator.start(context.currentTime);
+          oscillator.stop(context.currentTime + duration);
         } catch (e) { }
       }
 
       async function play(name) {
         if (!enabled) return;
+        getAudioContext();
+
         switch (name) {
           case 'dice':
             playTone(800, 0.1);
@@ -495,6 +517,10 @@
           case 'move':
             playTone(440, 0.05);
             setTimeout(() => playTone(550, 0.05), 25);
+            break;
+          case 'cut': // Dramatic Goti Cut Sound
+            playTone(320, 0.1, 'sawtooth');
+            setTimeout(() => playTone(160, 0.25, 'sawtooth'), 80);
             break;
           case 'win':
             playTone(523, 0.1);
@@ -515,8 +541,12 @@
         b.setAttribute('aria-pressed', enabled ? 'true' : 'false');
       }
 
-      return { play, setEnabled, toggle, updateBtn };
+      return { play, setEnabled, toggle, updateBtn, getAudioContext };
     })();
+
+    // Global listener to activate audio context on any first touch/click
+    window.addEventListener('touchstart', () => Sound.getAudioContext(), { once: true });
+    window.addEventListener('click', () => Sound.getAudioContext(), { once: true });
 
     function resize() {
       const w = Math.min(520, Math.floor(window.innerWidth * 0.96));
@@ -583,6 +613,11 @@
       '6,12': 2,  // Yellow safe star
       '12,8': 3   // Green safe star
     };
+
+    function isSafeCell(r, c) {
+      const key = `${r},${c}`;
+      return START_CELLS[key] !== undefined || SAFE_STARS[key] !== undefined;
+    }
 
     let state;
 
@@ -1007,9 +1042,40 @@
       if (tk.pos === -1 && d === 6) tk.pos = 0;
       else tk.pos += d;
 
+      let extraTurn = (d === 6);
+      let captured = false;
+
+      // Check token finished
       if (tk.pos >= 56) {
         tk.done = true;
         state.wins[tk.p]++;
+        extraTurn = true; // Extra turn for reaching home!
+      }
+
+      // GOTI CUT / CAPTURE LOGIC (Only on unsafe track cells)
+      if (!tk.done && tk.pos >= 0 && tk.pos < 51) {
+        const targetCell = cellOf(tk);
+        if (targetCell && !isSafeCell(targetCell[0], targetCell[1])) {
+          // Find opponent tokens on the exact same cell
+          const opponentsOnCell = state.tokens.filter(other =>
+            other.p !== tk.p &&
+            !other.done &&
+            other.pos >= 0 &&
+            other.pos < 51 &&
+            cellOf(other)[0] === targetCell[0] &&
+            cellOf(other)[1] === targetCell[1]
+          );
+
+          if (opponentsOnCell.length > 0) {
+            opponentsOnCell.forEach(opp => {
+              opp.pos = -1; // Send back home to yard!
+            });
+            captured = true;
+            extraTurn = true; // Extra turn for capturing an opponent goti!
+            Sound.play('cut');
+            document.getElementById('msg').textContent = `${NAMES[tk.p]} ne ${NAMES[opponentsOnCell[0].p]} ki goti kaat di! ⚔️ Extra chance!`;
+          }
+        }
       }
 
       Sound.play('move');
@@ -1018,12 +1084,20 @@
 
       if (done >= 4) { endGame(state.cur); return; }
 
-      if (d !== 6) nextPlayer();
-      else {
-        state.rolled = false; state.dice = null;
+      if (extraTurn) {
+        state.rolled = false;
+        state.dice = null;
         setDiceReady(true);
-        Sound.play('six');
-        document.getElementById('msg').textContent = `${NAMES[state.cur]} ko 6 aaya — Phir se Dice touch karo!`;
+        if (!captured) {
+          if (d === 6) {
+            Sound.play('six');
+            document.getElementById('msg').textContent = `${NAMES[state.cur]} ko 6 aaya — Phir se Dice touch karo!`;
+          } else if (tk.done) {
+            document.getElementById('msg').textContent = `${NAMES[state.cur]} ki goti ghar pahunchi! 🌟 Extra chance!`;
+          }
+        }
+      } else {
+        nextPlayer();
       }
       updateCards();
     }
@@ -1082,6 +1156,7 @@
     // Mobile & Desktop Canvas Tap Handler for Tokens & Yard Boxes
     function handleCanvasTap(e) {
       if (e.type === 'touchstart') e.preventDefault();
+      Sound.getAudioContext(); // Ensure audio context on mobile tap
       if (!state || !state.rolled || state.dice === null || state.gameEnded) return;
 
       const rect = cv.getBoundingClientRect();
@@ -1134,6 +1209,7 @@
     // Mode Selector Event Listeners (2, 3, 4 Players)
     document.querySelectorAll('.mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        Sound.getAudioContext();
         document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         const count = parseInt(btn.getAttribute('data-count'), 10);
@@ -1141,7 +1217,10 @@
       });
     });
 
-    document.getElementById('startbtn').addEventListener('click', init);
+    document.getElementById('startbtn').addEventListener('click', () => {
+      Sound.getAudioContext();
+      init();
+    });
     document.getElementById('soundbtn').addEventListener('click', () => Sound.toggle());
 
     resize();
