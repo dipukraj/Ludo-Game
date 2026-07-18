@@ -35,10 +35,63 @@
     h1 {
       font-size: 26px;
       font-weight: 700;
-      margin-bottom: 14px;
+      margin-bottom: 10px;
       color: #ffd700;
       text-shadow: 0 2px 8px rgba(255, 215, 0, 0.4);
       letter-spacing: 1.5px;
+    }
+
+    /* Mode Selector (2, 3, 4 Players) */
+    #mode-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 8px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 215, 0, 0.3);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .mode-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffd700;
+      letter-spacing: 0.5px;
+    }
+
+    .mode-btn-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    .mode-btn {
+      padding: 6px 14px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(255, 215, 0, 0.4);
+      background: rgba(18, 19, 36, 0.8);
+      color: #e0e0e0;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      touch-action: manipulation;
+    }
+
+    .mode-btn:hover {
+      border-color: #ffd700;
+      color: #fff;
+      transform: translateY(-1px);
+    }
+
+    .mode-btn.active {
+      background: linear-gradient(135deg, #ffd700, #ff8c00);
+      color: #121324;
+      border-color: #ffd700;
+      box-shadow: 0 0 10px rgba(255, 215, 0, 0.6);
     }
 
     #scorebar {
@@ -46,7 +99,8 @@
       grid-template-columns: 1fr 1fr 1fr 1fr;
       gap: 8px;
       width: min(520px, 96vw);
-      margin-bottom: 12px
+      margin-bottom: 12px;
+      transition: all 0.3s ease;
     }
 
     .pcard {
@@ -267,11 +321,20 @@
 
       h1 {
         font-size: 20px;
-        margin-bottom: 10px
+        margin-bottom: 8px
+      }
+
+      #mode-select-wrap {
+        padding: 6px 12px;
+        margin-bottom: 10px;
+      }
+
+      .mode-btn {
+        padding: 5px 10px;
+        font-size: 12px;
       }
 
       #scorebar {
-        grid-template-columns: 1fr 1fr;
         gap: 6px;
         margin-bottom: 10px
       }
@@ -311,25 +374,22 @@
         font-size: 13px;
       }
     }
-
-    @media (max-width: 360px) {
-      body {
-        padding: 8px
-      }
-
-      #scorebar {
-        gap: 5px
-      }
-
-      .btn {
-        width: 100%
-      }
-    }
   </style>
 </head>
 
 <body>
   <h1>Ludo Game</h1>
+
+  <!-- Player Count Selector (2, 3, 4 Players) -->
+  <div id="mode-select-wrap">
+    <span class="mode-label">PLAYERS:</span>
+    <div class="mode-btn-group">
+      <button class="mode-btn" data-count="2">2 Players</button>
+      <button class="mode-btn" data-count="3">3 Players</button>
+      <button class="mode-btn active" data-count="4">4 Players</button>
+    </div>
+  </div>
+
   <div id="scorebar">
     <div class="pcard" id="pc0" style="background:#ffebee;border-color:#e51c24">
       <div class="pname" style="color:#b71c1c">Red</div>
@@ -383,6 +443,7 @@
     const DICE_FACES = ['\u2680', '\u2681', '\u2682', '\u2683', '\u2684', '\u2685'];
     const TPP = 4; // tokens per player
 
+    let activePlayers = [0, 1, 2, 3]; // Default 4 players
     let animLoopId = null;
 
     // Sound Synthesizer
@@ -524,15 +585,35 @@
     };
 
     let state;
+
+    function setPlayerCount(count) {
+      if (count === 2) activePlayers = [0, 2];       // Red & Yellow (Opposite corners)
+      else if (count === 3) activePlayers = [0, 1, 2]; // Red, Blue, Yellow
+      else activePlayers = [0, 1, 2, 3];              // Red, Blue, Yellow, Green
+
+      resetState();
+      updateCards();
+      draw();
+    }
+
+    function resetState() {
+      state = { curIdx: 0, cur: activePlayers[0], dice: null, rolled: false, tokens: [], wins: [0, 0, 0, 0], gameEnded: false };
+      activePlayers.forEach(p => {
+        for (let t = 0; t < TPP; t++) {
+          state.tokens.push({ p, t, pos: -1, done: false });
+        }
+      });
+    }
+
     function init() {
-      state = { cur: 0, dice: null, rolled: false, tokens: [], wins: [0, 0, 0, 0], gameEnded: false };
-      for (let p = 0; p < 4; p++) for (let t = 0; t < TPP; t++) state.tokens.push({ p, t, pos: -1, done: false });
+      resetState();
       document.getElementById('win-msg').style.display = 'none';
-      document.getElementById('startbtn').style.display = 'none'; // Hide button during active game
-      [0, 1, 2, 3].forEach(p => { document.getElementById('sc' + p).textContent = '0/4' });
+      document.getElementById('startbtn').style.display = 'none'; // Hide start button during match
+      document.getElementById('mode-select-wrap').style.display = 'none'; // Hide mode selector during match
+
       clearTokBtns(); updateCards();
       setDiceReady(true);
-      document.getElementById('msg').textContent = 'Player 1 (Red) ki bari — Dice touch karo!';
+      document.getElementById('msg').textContent = `${NAMES[state.cur]} ki bari — Dice touch karo!`;
       document.getElementById('dice-face').innerHTML = '&#x2684;';
       Sound.updateBtn();
       startAnimLoop();
@@ -697,6 +778,8 @@
         const w = (c1 - c0) * SZ;
         const h = (r1 - r0) * SZ;
 
+        const isActivePlayer = activePlayers.includes(p);
+
         ctx.fillStyle = COLORS[p];
         ctx.fillRect(x0, y0, w, h);
         ctx.strokeStyle = '#000000';
@@ -725,17 +808,19 @@
         ctx.stroke();
         ctx.restore();
 
-        // 4 Solid Color Token Spots inside White Box
-        YARDS[p].forEach(([yr, yc]) => {
-          const sx = OFFSET_BOARD + yc * SZ;
-          const sy = OFFSET_BOARD + yr * SZ;
-          ctx.beginPath();
-          ctx.arc(sx, sy, SZ * 0.48, 0, Math.PI * 2);
-          ctx.fillStyle = COLORS[p];
-          ctx.fill();
-        });
+        // Draw 4 Yard Spots (only for active players participating in game)
+        if (isActivePlayer) {
+          YARDS[p].forEach(([yr, yc]) => {
+            const sx = OFFSET_BOARD + yc * SZ;
+            const sy = OFFSET_BOARD + yr * SZ;
+            ctx.beginPath();
+            ctx.arc(sx, sy, SZ * 0.48, 0, Math.PI * 2);
+            ctx.fillStyle = COLORS[p];
+            ctx.fill();
+          });
+        }
 
-        // HIGHLIGHT ACTIVE PLAYER'S YARD BOX (Glowing pulsing border for current turn)
+        // HIGHLIGHT ACTIVE TURN PLAYER'S YARD BOX
         if (state && p === state.cur && !state.gameEnded) {
           ctx.save();
           const glowAmt = 10 + 6 * Math.sin(now / 180);
@@ -804,10 +889,10 @@
 
       drawCenterTriangles();
 
-      // Reset rendered tokens cache for precise mobile tap hit-testing
+      // Cache rendered tokens for touch hit testing
       window.renderedTokens = [];
 
-      if (!state) return;
+      if (!state || !state.tokens) return;
 
       const cellGroups = {};
       state.tokens.forEach(tk => {
@@ -890,10 +975,16 @@
     function updateCards() {
       for (let p = 0; p < 4; p++) {
         const el = document.getElementById('pc' + p);
-        el.classList.toggle('active', state.cur === p);
-        const done = state.tokens.filter(t => t.p === p && t.done).length;
-        document.getElementById('sc' + p).textContent = done + '/4';
+        const isActiveInMode = activePlayers.includes(p);
+        el.style.display = isActiveInMode ? 'block' : 'none';
+        if (isActiveInMode && state) {
+          el.classList.toggle('active', state.cur === p);
+          const done = state.tokens.filter(t => t.p === p && t.done).length;
+          document.getElementById('sc' + p).textContent = done + '/4';
+        }
       }
+      const scorebar = document.getElementById('scorebar');
+      scorebar.style.gridTemplateColumns = `repeat(${activePlayers.length}, 1fr)`;
     }
 
     function clearTokBtns() { document.getElementById('tok-picks').innerHTML = ''; }
@@ -938,7 +1029,10 @@
     }
 
     function nextPlayer() {
-      state.cur = (state.cur + 1) % 4; state.rolled = false; state.dice = null;
+      state.curIdx = (state.curIdx + 1) % activePlayers.length;
+      state.cur = activePlayers[state.curIdx];
+      state.rolled = false;
+      state.dice = null;
       setDiceReady(true);
       document.getElementById('msg').textContent = `${NAMES[state.cur]} ki bari — Dice touch karo!`;
       clearTokBtns();
@@ -953,10 +1047,11 @@
       wmsg.textContent = `${NAMES[p]} jeet gaya! Mubarak ho! Saare 4 tokens ghar pahunch gaye!`;
       document.getElementById('msg').textContent = 'Game khatam! Nayi game ke liye "PLAY AGAIN" dabao.';
 
-      // Re-enable & show Start button for restarting game
+      // Re-enable & show Start button and Mode Select for restarting game
       const sbtn = document.getElementById('startbtn');
       sbtn.textContent = 'PLAY AGAIN 🎮';
       sbtn.style.display = 'inline-block';
+      document.getElementById('mode-select-wrap').style.display = 'flex';
     }
 
     function rollDice() {
@@ -1036,6 +1131,16 @@
     cv.addEventListener('touchstart', handleCanvasTap, { passive: false });
     cv.addEventListener('click', handleCanvasTap);
 
+    // Mode Selector Event Listeners (2, 3, 4 Players)
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const count = parseInt(btn.getAttribute('data-count'), 10);
+        setPlayerCount(count);
+      });
+    });
+
     document.getElementById('startbtn').addEventListener('click', init);
     document.getElementById('soundbtn').addEventListener('click', () => Sound.toggle());
 
@@ -1043,10 +1148,8 @@
     window.addEventListener('resize', resize);
 
     // Initial setup before game starts
-    state = { cur: 0, dice: null, rolled: false, tokens: [], wins: [0, 0, 0, 0], gameEnded: false };
-    for (let p = 0; p < 4; p++) for (let t = 0; t < TPP; t++) state.tokens.push({ p, t, pos: -1, done: false });
+    setPlayerCount(4);
     startAnimLoop();
-    updateCards();
     document.getElementById('msg').textContent = 'Khelne ke liye "GAME START" button dabao!';
   </script>
 </body>
