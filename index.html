@@ -380,10 +380,11 @@
 <body>
   <h1>Ludo Game</h1>
 
-  <!-- Player Count Selector (2, 3, 4 Players) -->
+  <!-- Player Count / Mode Selector (1 Player vs Computer, 2, 3, 4 Players) -->
   <div id="mode-select-wrap">
-    <span class="mode-label">PLAYERS:</span>
+    <span class="mode-label">MODE:</span>
     <div class="mode-btn-group">
+      <button class="mode-btn" data-count="1">1 Player (Vs Computer)</button>
       <button class="mode-btn" data-count="2">2 Players</button>
       <button class="mode-btn" data-count="3">3 Players</button>
       <button class="mode-btn active" data-count="4">4 Players</button>
@@ -444,6 +445,8 @@
     const TPP = 4; // tokens per player
 
     let activePlayers = [0, 1, 2, 3]; // Default 4 players
+    let isVsComputer = false;
+    let computerTimer = null;
     let animLoopId = null;
 
     // Sound Synthesizer with Single Global AudioContext for Browser Compatibility
@@ -571,6 +574,18 @@
       [[10.5, 1.5], [10.5, 3.5], [12.5, 1.5], [12.5, 3.5]]      // Green bottom-left (rows 9..14, cols 0..5)
     ];
 
+    // 4 Spots inside each player's Center Home Triangle for Winning Gotis
+    const WIN_SPOTS = [
+      // Red (Left triangle)
+      [[7.2, 6.3], [7.8, 6.3], [7.5, 6.7], [7.3, 6.1]],
+      // Blue (Top triangle)
+      [[6.3, 7.2], [6.3, 7.8], [6.7, 7.5], [6.1, 7.3]],
+      // Yellow (Right triangle - marked in red by user)
+      [[7.2, 8.7], [7.8, 8.7], [7.5, 8.3], [7.3, 8.9]],
+      // Green (Bottom triangle)
+      [[8.7, 7.2], [8.7, 7.8], [8.3, 7.5], [8.9, 7.3]]
+    ];
+
     // Home paths leading to center for 4 players (5 steps each)
     const HOMES = [
       [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],     // Red (left to center)
@@ -622,16 +637,94 @@
     let state;
 
     function setPlayerCount(count) {
-      if (count === 2) activePlayers = [0, 2];       // Red & Yellow (Opposite corners)
-      else if (count === 3) activePlayers = [0, 1, 2]; // Red, Blue, Yellow
-      else activePlayers = [0, 1, 2, 3];              // Red, Blue, Yellow, Green
+      if (computerTimer) { clearTimeout(computerTimer); computerTimer = null; }
+      if (count === 1) {
+        isVsComputer = true;
+        activePlayers = [0, 2]; // Red (You) vs Yellow (Computer)
+      } else if (count === 2) {
+        isVsComputer = false;
+        activePlayers = [0, 2]; // Red & Yellow
+      } else if (count === 3) {
+        isVsComputer = false;
+        activePlayers = [0, 1, 2]; // Red, Blue, Yellow
+      } else {
+        isVsComputer = false;
+        activePlayers = [0, 1, 2, 3]; // Red, Blue, Yellow, Green
+      }
 
       resetState();
       updateCards();
       draw();
     }
 
+    function isComputerTurn() {
+      return isVsComputer && state && state.cur !== 0 && !state.gameEnded;
+    }
+
+    function checkComputerTurn() {
+      if (computerTimer) { clearTimeout(computerTimer); computerTimer = null; }
+      if (!isComputerTurn() || state.gameEnded) return;
+
+      setDiceReady(false);
+      const pName = isVsComputer && state.cur !== 0 ? `${NAMES[state.cur]} (Computer)` : NAMES[state.cur];
+      document.getElementById('msg').textContent = `${pName} soch raha hai... 🤖`;
+
+      computerTimer = setTimeout(() => {
+        rollDice();
+      }, 850);
+    }
+
+    function chooseBestToken(movable, dice) {
+      if (movable.length === 1) return movable[0];
+
+      // 1. Capture Opponent: Can any token cut an opponent goti?
+      for (let tk of movable) {
+        if (tk.pos >= 0 && tk.pos + dice < 51) {
+          const targetPos = tk.pos + dice;
+          const targetTrackIdx = (PLAYER_OFFSETS[tk.p] + targetPos) % 52;
+          const targetCell = COMMON_TRACK[targetTrackIdx];
+          if (!isSafeCell(targetCell[0], targetCell[1])) {
+            const opponents = state.tokens.filter(other =>
+              other.p !== tk.p &&
+              !other.done &&
+              other.pos >= 0 &&
+              other.pos < 51 &&
+              cellOf(other)[0] === targetCell[0] &&
+              cellOf(other)[1] === targetCell[1]
+            );
+            if (opponents.length > 0) return tk;
+          }
+        }
+      }
+
+      // 2. Reach Home: Token lands inside center home (pos + dice === 56)
+      for (let tk of movable) {
+        if (tk.pos + dice === 56) return tk;
+      }
+
+      // 3. Open token from Yard on rolling 6
+      if (dice === 6) {
+        const yardToken = movable.find(tk => tk.pos === -1);
+        if (yardToken) return yardToken;
+      }
+
+      // 4. Move token into home path (pos + dice >= 51)
+      for (let tk of movable) {
+        if (tk.pos < 51 && tk.pos + dice >= 51) return tk;
+      }
+
+      // 5. Prefer moving tokens already on board over opening yard tokens (if dice != 6)
+      const boardTokens = movable.filter(tk => tk.pos >= 0);
+      if (boardTokens.length > 0) {
+        boardTokens.sort((a, b) => b.pos - a.pos);
+        return boardTokens[0];
+      }
+
+      return movable[0];
+    }
+
     function resetState() {
+      if (computerTimer) { clearTimeout(computerTimer); computerTimer = null; }
       state = { curIdx: 0, cur: activePlayers[0], dice: null, rolled: false, tokens: [], wins: [0, 0, 0, 0], gameEnded: false };
       activePlayers.forEach(p => {
         for (let t = 0; t < TPP; t++) {
@@ -648,10 +741,12 @@
 
       clearTokBtns(); updateCards();
       setDiceReady(true);
-      document.getElementById('msg').textContent = `${NAMES[state.cur]} ki bari — Dice touch karo!`;
+      const pLabel = isVsComputer && state.cur !== 0 ? `${NAMES[state.cur]} (Computer)` : NAMES[state.cur];
+      document.getElementById('msg').textContent = `${pLabel} ki bari — Dice touch karo!`;
       document.getElementById('dice-face').innerHTML = '&#x2684;';
       Sound.updateBtn();
       startAnimLoop();
+      checkComputerTurn();
     }
 
     function startAnimLoop() {
@@ -674,12 +769,17 @@
     }
 
     function cellOf(tk) {
-      if (tk.done) return [7, 7]; // Center finish
       const p = tk.p;
+      const pTokens = state ? state.tokens.filter(x => x.p === p) : [];
+      const idx = pTokens.indexOf(tk);
+      const tokenIdx = idx >= 0 ? idx % 4 : (tk.t % 4);
+
+      if (tk.done) {
+        return WIN_SPOTS[p][tokenIdx];
+      }
       if (tk.pos === -1) {
         const yd = YARDS[p];
-        const idx = state.tokens.filter(x => x.p === p).indexOf(tk);
-        return yd[idx % 4];
+        return yd[tokenIdx];
       }
       if (tk.pos >= 51) {
         const hi = tk.pos - 51;
@@ -931,7 +1031,6 @@
 
       const cellGroups = {};
       state.tokens.forEach(tk => {
-        if (tk.done) return;
         const cell = cellOf(tk);
         if (!cell) return;
         const key = cell[0] + ',' + cell[1];
@@ -957,8 +1056,36 @@
           const y = OFFSET_BOARD + (r + 0.5 + oy) * SZ;
           const radius = n > 2 ? 0.26 * SZ : 0.34 * SZ;
 
-          // Store rendered token for mobile touch hit-testing
-          window.renderedTokens.push({ tk, x, y, radius });
+          // Store rendered token for mobile touch hit-testing (only if not done)
+          if (!tk.done) {
+            window.renderedTokens.push({ tk, x, y, radius });
+          }
+
+          if (tk.done) {
+            ctx.save();
+            ctx.shadowColor = '#ffd700';
+            ctx.shadowBlur = 8;
+
+            const winRadius = 0.22 * SZ;
+
+            ctx.fillStyle = COLORS[tk.p];
+            ctx.beginPath();
+            ctx.arc(x, y, winRadius, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#ffd700';
+            ctx.lineWidth = Math.max(2, winRadius * 0.25);
+            ctx.stroke();
+
+            ctx.shadowColor = 'transparent';
+            ctx.font = `bold ${SZ * 0.25}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('👑', x, y + 0.5);
+
+            ctx.restore();
+            return;
+          }
 
           const isMovable = state.rolled && movable.includes(tk);
 
@@ -1012,10 +1139,18 @@
         const el = document.getElementById('pc' + p);
         const isActiveInMode = activePlayers.includes(p);
         el.style.display = isActiveInMode ? 'block' : 'none';
+
+        const nameEl = el.querySelector('.pname');
+        if (nameEl) {
+          if (isVsComputer && p === 0) nameEl.textContent = 'Red (You)';
+          else if (isVsComputer && p === 2) nameEl.textContent = 'Yellow (Bot 🤖)';
+          else nameEl.textContent = NAMES[p];
+        }
+
         if (isActiveInMode && state) {
           el.classList.toggle('active', state.cur === p);
           const done = state.tokens.filter(t => t.p === p && t.done).length;
-          document.getElementById('sc' + p).textContent = done + '/4';
+          document.getElementById('sc' + p).textContent = `👑 ${done}/4`;
         }
       }
       const scorebar = document.getElementById('scorebar');
@@ -1073,7 +1208,9 @@
             captured = true;
             extraTurn = true; // Extra turn for capturing an opponent goti!
             Sound.play('cut');
-            document.getElementById('msg').textContent = `${NAMES[tk.p]} ne ${NAMES[opponentsOnCell[0].p]} ki goti kaat di! ⚔️ Extra chance!`;
+            const attackerName = isVsComputer && tk.p !== 0 ? `${NAMES[tk.p]} (Computer)` : NAMES[tk.p];
+            const defenderName = isVsComputer && opponentsOnCell[0].p !== 0 ? `${NAMES[opponentsOnCell[0].p]} (Computer)` : NAMES[opponentsOnCell[0].p];
+            document.getElementById('msg').textContent = `${attackerName} ne ${defenderName} ki goti kaat di! ⚔️ Extra chance!`;
           }
         }
       }
@@ -1089,13 +1226,15 @@
         state.dice = null;
         setDiceReady(true);
         if (!captured) {
+          const pLabel = isVsComputer && state.cur !== 0 ? `${NAMES[state.cur]} (Computer)` : NAMES[state.cur];
           if (d === 6) {
             Sound.play('six');
-            document.getElementById('msg').textContent = `${NAMES[state.cur]} ko 6 aaya — Phir se Dice touch karo!`;
+            document.getElementById('msg').textContent = `${pLabel} ko 6 aaya — Phir se Dice roll hoga!`;
           } else if (tk.done) {
-            document.getElementById('msg').textContent = `${NAMES[state.cur]} ki goti ghar pahunchi! 🌟 Extra chance!`;
+            document.getElementById('msg').textContent = `${pLabel} ki goti ghar pahunchi! 🌟 Extra chance!`;
           }
         }
+        checkComputerTurn();
       } else {
         nextPlayer();
       }
@@ -1108,17 +1247,22 @@
       state.rolled = false;
       state.dice = null;
       setDiceReady(true);
-      document.getElementById('msg').textContent = `${NAMES[state.cur]} ki bari — Dice touch karo!`;
+      const pLabel = isVsComputer && state.cur !== 0 ? `${NAMES[state.cur]} (Computer)` : NAMES[state.cur];
+      document.getElementById('msg').textContent = `${pLabel} ki bari — Dice touch karo!`;
       clearTokBtns();
+      checkComputerTurn();
     }
 
     function endGame(p) {
+      if (computerTimer) { clearTimeout(computerTimer); computerTimer = null; }
       state.gameEnded = true;
       setDiceReady(false);
       Sound.play('win');
       const wmsg = document.getElementById('win-msg');
       wmsg.style.display = 'block'; wmsg.style.borderColor = COLORS[p]; wmsg.style.color = DARK[p]; wmsg.style.background = LIGHT[p];
-      wmsg.textContent = `${NAMES[p]} jeet gaya! Mubarak ho! Saare 4 tokens ghar pahunch gaye!`;
+
+      const winnerName = isVsComputer ? (p === 0 ? 'Aap (Player Red) 🏆' : 'Computer (Player Yellow) 🤖') : NAMES[p];
+      wmsg.textContent = `${winnerName} jeet gaya! Mubarak ho! Saare 4 tokens ghar pahunch gaye!`;
       document.getElementById('msg').textContent = 'Game khatam! Nayi game ke liye "PLAY AGAIN" dabao.';
 
       // Re-enable & show Start button and Mode Select for restarting game
@@ -1138,26 +1282,41 @@
       df.textContent = DICE_FACES[v - 1]; df.classList.remove('spin'); void df.offsetWidth; df.classList.add('spin');
 
       const movable = getMovable();
+      const pLabel = isVsComputer && state.cur !== 0 ? `${NAMES[state.cur]} (Computer)` : NAMES[state.cur];
+
       if (!movable.length) {
-        document.getElementById('msg').textContent = `${NAMES[state.cur]} ko ${v} aaya — koi token nahi chala. Next player!`;
+        document.getElementById('msg').textContent = `${pLabel} ko ${v} aaya — koi token nahi chala. Next player!`;
         setTimeout(() => nextPlayer(), 1300); return;
       }
+
+      if (isComputerTurn()) {
+        const chosenTk = chooseBestToken(movable, v);
+        document.getElementById('msg').textContent = `${pLabel} ko ${v} aaya — token move ho raha hai! 🤖`;
+        computerTimer = setTimeout(() => {
+          doMove(chosenTk);
+        }, 700);
+        return;
+      }
+
       if (movable.length === 1) {
-        document.getElementById('msg').textContent = `${NAMES[state.cur]} ko ${v} aaya — token move ho raha hai!`;
+        document.getElementById('msg').textContent = `${pLabel} ko ${v} aaya — token move ho raha hai!`;
         setTimeout(() => doMove(movable[0]), 450); return;
       }
-      document.getElementById('msg').textContent = `${NAMES[state.cur]} ko ${v} aaya — token touch karo!`;
+      document.getElementById('msg').textContent = `${pLabel} ko ${v} aaya — token touch karo!`;
       showTokPicker(movable);
     }
 
     // Direct Dice Tap Listener
-    document.getElementById('dice-face').addEventListener('click', rollDice);
+    document.getElementById('dice-face').addEventListener('click', () => {
+      if (isComputerTurn()) return;
+      rollDice();
+    });
 
     // Mobile & Desktop Canvas Tap Handler for Tokens & Yard Boxes
     function handleCanvasTap(e) {
       if (e.type === 'touchstart') e.preventDefault();
       Sound.getAudioContext(); // Ensure audio context on mobile tap
-      if (!state || !state.rolled || state.dice === null || state.gameEnded) return;
+      if (!state || !state.rolled || state.dice === null || state.gameEnded || isComputerTurn()) return;
 
       const rect = cv.getBoundingClientRect();
       const scale = window.devicePixelRatio || 1;
