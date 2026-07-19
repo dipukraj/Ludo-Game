@@ -576,14 +576,14 @@
 
     // 4 Spots inside each player's Center Home Triangle for Winning Gotis
     const WIN_SPOTS = [
-      // Red (Left triangle)
-      [[7.2, 6.3], [7.8, 6.3], [7.5, 6.7], [7.3, 6.1]],
-      // Blue (Top triangle)
-      [[6.3, 7.2], [6.3, 7.8], [6.7, 7.5], [6.1, 7.3]],
-      // Yellow (Right triangle - marked in red by user)
-      [[7.2, 8.7], [7.8, 8.7], [7.5, 8.3], [7.3, 8.9]],
-      // Green (Bottom triangle)
-      [[8.7, 7.2], [8.7, 7.8], [8.3, 7.5], [8.9, 7.3]]
+      // Red (Left triangle, centroid c_val=6.5, r_val=7.5)
+      [[6.7, 5.8], [7.3, 5.8], [7.0, 6.2], [7.0, 5.55]],
+      // Blue (Top triangle, centroid c_val=7.5, r_val=6.5)
+      [[5.8, 6.7], [5.8, 7.3], [6.2, 7.0], [5.55, 7.0]],
+      // Yellow (Right triangle - marked in red by user, centroid c_val=8.5, r_val=7.5)
+      [[6.7, 8.2], [7.3, 8.2], [7.0, 7.8], [7.0, 8.45]],
+      // Green (Bottom triangle, centroid c_val=7.5, r_val=8.5)
+      [[8.2, 6.7], [8.2, 7.3], [7.8, 7.0], [8.45, 7.0]]
     ];
 
     // Home paths leading to center for 4 players (5 steps each)
@@ -1064,9 +1064,9 @@
           if (tk.done) {
             ctx.save();
             ctx.shadowColor = '#ffd700';
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 6;
 
-            const winRadius = 0.22 * SZ;
+            const winRadius = 0.20 * SZ;
 
             ctx.fillStyle = COLORS[tk.p];
             ctx.beginPath();
@@ -1074,11 +1074,11 @@
             ctx.fill();
 
             ctx.strokeStyle = '#ffd700';
-            ctx.lineWidth = Math.max(2, winRadius * 0.25);
+            ctx.lineWidth = Math.max(1.8, winRadius * 0.22);
             ctx.stroke();
 
             ctx.shadowColor = 'transparent';
-            ctx.font = `bold ${SZ * 0.25}px Arial`;
+            ctx.font = `bold ${SZ * 0.22}px Arial`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText('👑', x, y + 0.5);
